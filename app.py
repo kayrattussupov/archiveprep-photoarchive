@@ -67,26 +67,36 @@ def _run_scan(folder: str, thresholds: QualityThresholds) -> None:
     def report(done: int, total: int, name: str) -> None:
         progress_bar.progress(done / total, text=f"Обработано {done} из {total}: {name}")
 
-    try:
-        result = scan_folder(folder, progress=report)
-    except FolderError as exc:
+    def fail(message: str) -> None:
         st.session_state.pop("scan_result", None)
         st.session_state.pop("store", None)
         progress_bar.empty()
-        st.error(str(exc))
+        st.error(message)
+
+    try:
+        result = scan_folder(folder, progress=report)
+    except FolderError as exc:
+        fail(str(exc))
+        return
+    except Exception as exc:  # непредвиденное — понятное сообщение вместо трейсбека
+        fail(C.UI_ERR_UNEXPECTED.format(error=exc))
         return
 
     progress_bar.empty()
 
-    # Оценка качества
-    quality_bar = st.progress(0.0, text="Оцениваю качество…")
-    assess_quality(result, thresholds)
-    st.session_state["assessed_thresholds"] = thresholds
-    quality_bar.empty()
+    try:
+        # Оценка качества
+        quality_bar = st.progress(0.0, text="Оцениваю качество…")
+        assess_quality(result, thresholds)
+        quality_bar.empty()
 
-    # Дубликаты
-    find_duplicates(result)
-    find_similar(result)
+        # Дубликаты и похожие
+        find_duplicates(result)
+        find_similar(result)
+    except Exception as exc:
+        fail(C.UI_ERR_UNEXPECTED.format(error=exc))
+        return
+    st.session_state["assessed_thresholds"] = thresholds
 
     st.session_state["scan_result"] = result
     st.session_state["folder"] = folder
@@ -625,13 +635,17 @@ def render_summary_tab() -> None:
 
 # Поле QualityThresholds → (подпись, минимум, максимум, шаг). Ключ виджета: thr_<поле>.
 _THRESHOLD_SLIDERS: dict[str, tuple[str, float, float, float]] = {
-    "dark_mean": ("Нижняя яркость (тёмные)", 0.0, 120.0, 1.0),
+    "dark_mean": ("Нижняя яркость: недостаток", 0.0, 120.0, 1.0),
+    "dark_mean_soft": ("Нижняя яркость: проверить", 0.0, 150.0, 1.0),
     "bright_mean": ("Верхняя яркость (пересвет)", 150.0, 255.0, 1.0),
-    "overexposed_share": ("Доля засвеченных пикселей", 0.05, 1.0, 0.01),
-    "blur_strong": ("Размытие (сильное)", 0.0, 200.0, 1.0),
-    "blur_soft": ("Резкость (мягкое)", 0.0, 500.0, 1.0),
-    "flat_std": ("Однотонность (разброс яркости)", 0.0, 60.0, 1.0),
-    "low_detail_entropy": ("Энтропия (детали)", 0.0, 8.0, 0.1),
+    "overexposed_share": ("Доля засвеченных пикселей: недостаток", 0.05, 1.0, 0.01),
+    "overexposed_share_soft": ("Доля засвеченных пикселей: проверить", 0.0, 1.0, 0.01),
+    "blur_strong": ("Резкость: недостаток (сильное размытие)", 0.0, 200.0, 1.0),
+    "blur_soft": ("Резкость: проверить", 0.0, 500.0, 1.0),
+    "flat_std": ("Разброс яркости: недостаток (однотонное)", 0.0, 60.0, 1.0),
+    "flat_std_soft": ("Разброс яркости: проверить", 0.0, 80.0, 1.0),
+    "low_detail_entropy": ("Энтропия: недостаток (нет деталей)", 0.0, 8.0, 0.1),
+    "low_detail_entropy_soft": ("Энтропия: проверить", 0.0, 8.0, 0.1),
     "partial_loss_share": ("Утрата части кадра (доля снизу)", 0.02, 0.9, 0.01),
 }
 

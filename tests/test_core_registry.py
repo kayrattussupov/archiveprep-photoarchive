@@ -20,6 +20,7 @@ from archiveprep.config import (
     ERRORS_INTACT_COLUMN,
 )
 from archiveprep.core.registry import (
+    ERRORS_COLUMNS,
     REGISTRY_COLUMNS,
     compute_statistics,
     write_registry,
@@ -97,7 +98,7 @@ def result() -> ScanResult:
 
 def read_csv(path: Path) -> tuple[list[str], list[dict[str, str]]]:
     with path.open(encoding="utf-8-sig", newline="") as f:
-        reader = csv.DictReader(f)
+        reader = csv.DictReader(f, delimiter=";")
         return list(reader.fieldnames or []), list(reader)
 
 
@@ -200,7 +201,8 @@ def test_xlsx_header_is_highlighted(result: ScanResult, tmp_path: Path):
 
 def test_empty_registry_still_has_header(tmp_path: Path):
     paths = write_registry(ScanResult(folder=Path("source"), records=[]), tmp_path)
-    assert "errors_csv" not in paths  # нет битых файлов — нет errors.csv
+    # errors.csv пишется всегда: без битых файлов — одна шапка
+    assert read_csv(paths["errors_csv"]) == (list(ERRORS_COLUMNS), [])
     assert read_csv(paths["csv"]) == (list(REGISTRY_COLUMNS), [])
     assert read_xlsx(paths["xlsx"]) == [list(REGISTRY_COLUMNS)]
 

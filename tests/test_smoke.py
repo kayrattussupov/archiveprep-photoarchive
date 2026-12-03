@@ -165,8 +165,8 @@ def test_synthetic_duplicate_is_byte_identical(photo_dir: Path):
 # --- CLI ---------------------------------------------------------------------
 
 
-def test_cli_counts_files(photo_dir: Path, capsys):
-    assert main([str(photo_dir), "--dry-run"]) == EXIT_OK
+def test_cli_counts_files(photo_dir: Path, tmp_path: Path, capsys):
+    assert main([str(photo_dir), "--out", str(tmp_path / "out"), "--dry-run"]) == EXIT_OK
     out = capsys.readouterr().out
     assert f"Найдено фотодокументов: {len(IMAGE_NAMES)}" in out
     assert f"успешно обработано: {len(READABLE_NAMES)}" in out
@@ -177,8 +177,8 @@ def test_cli_counts_files(photo_dir: Path, capsys):
     assert "normal.jpg:" not in out
 
 
-def test_cli_verbose_lists_readable_files(photo_dir: Path, capsys):
-    assert main([str(photo_dir), "--verbose", "--dry-run"]) == EXIT_OK
+def test_cli_verbose_lists_readable_files(photo_dir: Path, tmp_path: Path, capsys):
+    assert main([str(photo_dir), "--out", str(tmp_path / "out"), "--verbose", "--dry-run"]) == EXIT_OK
     out = capsys.readouterr().out
     assert "normal.jpg: JPEG 640×480" in out
     assert "дата неизвестна" in out
@@ -196,10 +196,10 @@ def test_cli_empty_folder_is_error(tmp_path: Path, capsys):
     assert "нет изображений" in capsys.readouterr().err
 
 
-def test_cli_runs_as_module(photo_dir: Path):
+def test_cli_runs_as_module(photo_dir: Path, tmp_path: Path):
     """Команда из README: python -m archiveprep <папка>, в том числе с кириллицей в выводе."""
     result = subprocess.run(
-        [sys.executable, "-m", "archiveprep", str(photo_dir), "--dry-run"],
+        [sys.executable, "-m", "archiveprep", str(photo_dir), "--out", str(tmp_path / "out"), "--dry-run"],
         cwd=EVERYDAY_DIR,
         capture_output=True,
         text=True,

@@ -29,7 +29,7 @@ from pathlib import Path  # noqa: E402
 
 from archiveprep import __version__  # noqa: E402
 from archiveprep import config as C  # noqa: E402
-from archiveprep.core.decisions import DecisionStore  # noqa: E402
+from archiveprep.core.decisions import DecisionStore, write_decisions_log  # noqa: E402
 from archiveprep.core.duplicates import find_duplicates  # noqa: E402
 from archiveprep.core.similar import find_similar  # noqa: E402
 from archiveprep.core.osutil import is_inside  # noqa: E402
@@ -130,9 +130,8 @@ def _run(args: argparse.Namespace) -> int:
     store = DecisionStore.from_result(result)
     for group in groups:
         store.apply_duplicate_choice(group)
-    for record in result.readable:
-        if record.decision == "undecided" and record.category in categories:
-            record.decision = "selected"
+    # Через DecisionStore, чтобы автоотбор попал в журнал решений.
+    store.bulk_select_undecided(categories)
 
     # 5. Предпросмотр имён (проверяет шаблон до создания папки)
     plan = build_preview(result.records, args.template, args.start)
@@ -145,26 +144,36 @@ def _run(args: argparse.Namespace) -> int:
     _out(C.CLI_SELECTED.format(selected=stats.selected, excluded=stats.excluded, undecided=stats.undecided))
     _print_preview(plan)
 
-    if args.dry_run:
-        _out()
-        _out(C.CLI_DRY_RUN_DONE)
-        return EXIT_OK
-    if not plan.items:
+    if not args.dry_run and not plan.items:
         raise UserError(C.CLI_NOTHING_SELECTED)
 
-    # 6. Копии со сверкой и реестр
+    # 6. Выходная папка; копии со сверкой (кроме --dry-run); реестр, сводка, журнал
     try:
         out_dir = create_output_dir(out_root, result.folder)
-        plan = build_preview(result.records, args.template, args.start, existing_names(out_dir))
-        if plan.has_conflicts:
-            lines = [C.CLI_ERR_CONFLICTS] + [f"  {i.original_name} -> {i.new_name}: {i.conflict_reason}" for i in plan.conflicts]
-            raise UserError("\n".join(lines))
         clear_copy_results(result.records)
-        exported = copy_selected(plan, out_dir, None if args.quiet else _progress(C.CLI_PROGRESS_COPY))
+        exported = None
+        if not args.dry_run:
+            plan = build_preview(result.records, args.template, args.start, existing_names(out_dir))
+            if plan.has_conflicts:
+                lines = [C.CLI_ERR_CONFLICTS] + [
+                    f"  {i.original_name} -> {i.new_name}: {i.conflict_reason}" for i in plan.conflicts
+                ]
+                raise UserError("\n".join(lines))
+            exported = copy_selected(plan, out_dir, None if args.quiet else _progress(C.CLI_PROGRESS_COPY))
     except ExportError as exc:
         raise UserError(str(exc)) from exc
     paths = write_registry(result, out_dir)
-    paths["summary"] = write_summary(result, compute_statistics(result), out_dir)
+    paths["summary"] = write_summary(result, compute_statistics(result), out_dir, dry_run=args.dry_run)
+    paths["decisions_log"] = write_decisions_log(store.log, out_dir)
+
+    if exported is None:
+        _out()
+        _out(C.CLI_DRY_RUN_DONE)
+        _out(C.CLI_OUT_DIR.format(path=str(out_dir)))
+        for name, path in paths.items():
+            if path is not None:
+                _out(C.CLI_ARTIFACT.format(name=name, path=str(path)))
+        return EXIT_OK
 
     _out()
     _out(C.CLI_COPIED.format(copied=exported.copied, verified=exported.verified))
@@ -174,7 +183,8 @@ def _run(args: argparse.Namespace) -> int:
             _out(f"  {name}: {reason}")
     _out(C.CLI_OUT_DIR.format(path=str(out_dir)))
     for name, path in paths.items():
-        _out(C.CLI_ARTIFACT.format(name=name, path=str(path)))
+        if path is not None:
+            _out(C.CLI_ARTIFACT.format(name=name, path=str(path)))
     return EXIT_OK
 
 

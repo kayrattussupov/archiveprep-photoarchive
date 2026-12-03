@@ -116,7 +116,7 @@ def test_decisions_log_is_written_and_downloadable(scanned_app, tmp_path: Path):
     log_path = out_dir / C.DECISIONS_LOG_NAME
     assert log_path.exists()
     text = log_path.read_text(encoding="utf-8-sig")
-    assert text.splitlines()[0] == ",".join(C.DECISIONS_LOG_COLUMNS)
+    assert text.splitlines()[0] == ";".join(C.DECISIONS_LOG_COLUMNS)
     assert C.SOURCE_LABELS["bulk"] in text  # источник операции записан
 
     button = next(b for b in app.download_button if b.proto.id.endswith("dl_log") or "Журнал" in b.label)
@@ -174,6 +174,6 @@ def test_second_export_registry_has_no_stale_rows(scanned_app, tmp_path: Path):
     assert not app.exception and not app.error
 
     second = sorted((tmp_path / "out").iterdir())[-1]
-    rows = list(csv.DictReader((second / "registry.csv").open(encoding="utf-8-sig")))
+    rows = list(csv.DictReader((second / "registry.csv").open(encoding="utf-8-sig"), delimiter=";"))
     row = next(r for r in rows if r["Исходное имя"] == victim.name)
     assert (row["Новое имя"], row["Копия сверена"]) == ("", "")

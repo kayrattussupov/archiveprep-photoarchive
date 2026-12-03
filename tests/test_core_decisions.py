@@ -228,7 +228,7 @@ def test_write_decisions_log_has_columns_and_rows(records, tmp_path: Path):
     raw = path.read_bytes()
     assert raw.startswith(b"\xef\xbb\xbf")  # BOM: Excel не ломает кириллицу
     with path.open(encoding="utf-8-sig", newline="") as f:
-        rows = list(csv.reader(f))
+        rows = list(csv.reader(f, delimiter=";"))
     assert rows[0] == list(DECISIONS_LOG_COLUMNS)
     assert len(rows) == 1 + len(store.log)
     assert rows[1][1:] == ["вручную", "Отобрать ok_1.jpg", "ok_1.jpg", "не решено", "отобран"]
@@ -239,7 +239,7 @@ def test_write_decisions_log_has_columns_and_rows(records, tmp_path: Path):
 def test_write_decisions_log_without_decisions_keeps_header(tmp_path: Path):
     path = write_decisions_log([], tmp_path / "out")
     with path.open(encoding="utf-8-sig", newline="") as f:
-        assert list(csv.reader(f)) == [list(DECISIONS_LOG_COLUMNS)]
+        assert list(csv.reader(f, delimiter=";")) == [list(DECISIONS_LOG_COLUMNS)]
 
 
 def test_log_records_when_who_what(records):
