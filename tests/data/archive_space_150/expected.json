@@ -1,0 +1,38 @@
+{
+ "source": "Archive Space case dataset, provided by Claude Code Build Day Astana organizers (2026-12-02)",
+ "total_files": 150,
+ "extensions": {
+  ".jpg": 140,
+  ".jpeg": 10
+ },
+ "readable": 139,
+ "broken": [
+  "IMG_1F22A63E2AA5.jpg",
+  "IMG_2B2C264C4AF9.jpg",
+  "IMG_4554A3686C4B.jpg",
+  "IMG_50DC8578E59A.jpg",
+  "IMG_756A326D522C.jpg",
+  "IMG_8E30A84BBC15.jpg",
+  "IMG_ADDB866E1D95.jpg",
+  "IMG_B43FF762BE17.jpg",
+  "IMG_BB165BF62936.jpg",
+  "IMG_D72B9C63EFE4.jpg",
+  "IMG_E2209358480D.jpg"
+ ],
+ "exact_duplicate_groups": {
+  "readable": [
+   [
+    "IMG_ED86CC4F0CB2.jpg",
+    "IMG_ED86CC4F0CB3.jpg"
+   ]
+  ],
+  "broken": [
+   [
+    "IMG_BB165BF62936.jpg",
+    "IMG_E2209358480D.jpg"
+   ]
+  ]
+ },
+ "with_exif_date": 28,
+ "note": "Facts measured by script (Pillow full decode + SHA-256). Quality categories are not labelled here."
+}

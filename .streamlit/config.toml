@@ -1,0 +1,15 @@
+# Настройки Streamlit для ArchivePrep.
+# Приложение локальное: слушаем только localhost, ничего не отправляем наружу.
+
+[server]
+address = "localhost"
+port = 8501
+# Без вопроса про email при первом запуске: иначе окно run.bat ждёт ввода.
+showEmailPrompt = false
+
+[browser]
+gatherUsageStats = false
+
+[client]
+# Прячем кнопку Deploy и подсказки для разработчиков: пользователь здесь архивист.
+toolbarMode = "minimal"

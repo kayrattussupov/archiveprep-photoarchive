@@ -1,0 +1,25 @@
+# ArchivePrep: pinned dependencies.
+# Keep this file ASCII-only: on Windows pip reads it in the system code page
+# and fails with UnicodeDecodeError on Cyrillic text.
+# Python-version markers: recent numpy / Pillow / Streamlit no longer install
+# on Python 3.10. Versions resolved with `uv pip compile --universal`.
+# New library -> add a row to README section 3 in the same commit.
+
+# UI
+streamlit==1.65.0 ; python_version < "3.11"
+streamlit==1.68.0 ; python_version >= "3.11"
+
+# Image reading, EXIF, thumbnails
+pillow==12.3.0 ; python_version < "3.11"
+pillow==13.0.0 ; python_version >= "3.11"
+
+# Quality metrics
+numpy==2.2.6 ; python_version < "3.11"
+numpy==2.4.6 ; python_version == "3.11"
+numpy==2.5.5 ; python_version >= "3.12"
+
+# XLSX registry
+openpyxl==3.1.5
+
+# Tests
+pytest==8.3.5
