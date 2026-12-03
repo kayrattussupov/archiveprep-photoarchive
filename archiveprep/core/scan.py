@@ -259,9 +259,11 @@ def make_norm_gray(image: Image.Image) -> np.ndarray:
     """Копия для метрик: 8-битные градации серого, длинная сторона не больше ANALYSIS_MAX_SIDE.
 
     Маленькие снимки не увеличиваются. 16-битные TIFF сначала растягиваются на 0-255.
+    Фильтр BICUBIC — часть контракта: на нём откалиброваны пороги резкости
+    (spec/SPEC-core-quality.md). Менять только с повторной калибровкой порогов.
     """
     gray = to_rgb8(image).convert("L")
-    gray.thumbnail((ANALYSIS_MAX_SIDE, ANALYSIS_MAX_SIDE), Image.Resampling.BILINEAR)
+    gray.thumbnail((ANALYSIS_MAX_SIDE, ANALYSIS_MAX_SIDE), Image.Resampling.BICUBIC)
     return np.asarray(gray, dtype=np.uint8).copy()
 
 

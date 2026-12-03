@@ -191,3 +191,38 @@ def test_quality_uses_norm_gray_without_reopening_file(tmp_path: Path) -> None:
     path.unlink()  # если quality полезет в файл, оценки не будет
     assess_one(record)
     assert record.category == CATEGORY_DEFECT
+
+
+# ─── мягкие пороги (SPEC-core-quality: жёсткий → DEFECT, мягкий → REVIEW) ──────
+
+def test_slightly_dark_image_is_review_not_defect(tmp_path: Path) -> None:
+    """Яркость между жёстким (60) и мягким (85) порогом → «требует проверки»."""
+    from conftest import _detailed_array
+
+    array = _detailed_array().astype(np.float32)
+    array = array - (array.mean() - 72.0)  # сдвиг: средняя яркость около 72, контраст тот же
+    record = _scan(Image.fromarray(np.clip(array, 0, 255).astype(np.uint8)), tmp_path, "dim.jpg")
+    assess_one(record)
+    assert record.category == CATEGORY_REVIEW, record.defects
+    assert any("< 85" in d and "темноват" in d for d in record.defects), record.defects
+
+
+def test_low_entropy_is_defect(tmp_path: Path) -> None:
+    """Энтропия < 4 — жёсткий порог: «есть признаки недостатков», а не «требует проверки»."""
+    record = _scan(Image.new("RGB", (64, 64), (128, 128, 128)), tmp_path, "flat_small.jpg")
+    assess_one(record)
+    assert record.category == CATEGORY_DEFECT
+    assert any("энтропия" in d and "отсутствие деталей" in d for d in record.defects), record.defects
+
+
+def test_soft_threshold_can_be_disabled(tmp_path: Path) -> None:
+    """Мягкий порог, равный жёсткому, снимает REVIEW: пороги действительно настраиваются."""
+    from dataclasses import replace
+
+    from conftest import _detailed_array
+
+    array = _detailed_array().astype(np.float32)
+    array = array - (array.mean() - 72.0)
+    record = _scan(Image.fromarray(np.clip(array, 0, 255).astype(np.uint8)), tmp_path, "dim.jpg")
+    assess_one(record, replace(DEFAULT_THRESHOLDS, dark_mean_soft=DEFAULT_THRESHOLDS.dark_mean))
+    assert not any("темноват" in d for d in record.defects)

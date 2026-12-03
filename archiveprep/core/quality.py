@@ -1,7 +1,8 @@
 """Оценка технического качества изображений.
 
 Метрики считаются на уменьшенной RGB-копии (не более ANALYSIS_MAX_SIDE по длинной стороне),
-чтобы результат не зависел от разрешения снимка. Алгоритм из docs/spec.md, раздел 9.
+чтобы результат не зависел от разрешения снимка. Алгоритм и калибровка порогов —
+spec/SPEC-core-quality.md: жёсткий порог пробит → DEFECT, иначе мягкий → REVIEW, иначе OK.
 """
 
 from __future__ import annotations
@@ -13,7 +14,6 @@ import numpy as np
 from PIL import Image
 
 from archiveprep.config import (
-    ANALYSIS_MAX_SIDE,
     ADVISORY_NOTE,
     CATEGORY_DEFECT,
     CATEGORY_OK,
@@ -23,7 +23,7 @@ from archiveprep.config import (
     PARTIAL_LOSS_ROW_TOLERANCE,
     QualityThresholds,
 )
-from archiveprep.core.scan import PhotoRecord, ScanResult, to_rgb8
+from archiveprep.core.scan import PhotoRecord, ScanResult, make_norm_gray
 
 
 def assess_quality(
@@ -55,10 +55,10 @@ def _analysis_gray(record: PhotoRecord) -> np.ndarray | None:
             warnings.simplefilter("ignore", Image.DecompressionBombWarning)
             with Image.open(record.path) as image:
                 image.load()
-                small = _resize(to_rgb8(image), ANALYSIS_MAX_SIDE)
+                gray = make_norm_gray(image)
     except Exception:
         return None  # битый файл — не оцениваем качество
-    return np.asarray(small.convert("L"), dtype=np.float64)
+    return gray.astype(np.float64)
 
 
 def _assess_one(record: PhotoRecord, t: QualityThresholds) -> None:
@@ -77,10 +77,13 @@ def _assess_one(record: PhotoRecord, t: QualityThresholds) -> None:
 
     # Яркость
     if brightness_mean < t.dark_mean:
-        defects.append(f"яркость {brightness_mean:.1f} < {t.dark_mean} → недостаточная яркость")
+        defects.append(f"яркость {brightness_mean:.1f} < {t.dark_mean:g} → недостаточная яркость")
         severity = max(severity, 2)
+    elif brightness_mean < t.dark_mean_soft:
+        defects.append(f"яркость {brightness_mean:.1f} < {t.dark_mean_soft:g} → снимок темноват")
+        severity = max(severity, 1)
     elif brightness_mean > t.bright_mean:
-        defects.append(f"яркость {brightness_mean:.1f} > {t.bright_mean} → чрезмерная яркость")
+        defects.append(f"яркость {brightness_mean:.1f} > {t.bright_mean:g} → чрезмерная яркость")
         severity = max(severity, 2)
 
     # Засветка
@@ -90,31 +93,40 @@ def _assess_one(record: PhotoRecord, t: QualityThresholds) -> None:
             f"засвеченных пикселей {pct_display:.1f}% > {t.overexposed_share * 100:.0f}% → засветка"
         )
         severity = max(severity, 2)
+    elif overexposed_pct > t.overexposed_share_soft:
+        defects.append(
+            f"засвеченных пикселей {pct_display:.1f}% > {t.overexposed_share_soft * 100:.0f}% "
+            "→ заметные пересветы"
+        )
+        severity = max(severity, 1)
 
     # Размытие (резкость)
     if laplacian_var < t.blur_strong:
-        defects.append(
-            f"резкость {laplacian_var:.1f} < {t.blur_strong} → сильное размытие"
-        )
+        defects.append(f"резкость {laplacian_var:.1f} < {t.blur_strong:g} → сильное размытие")
         severity = max(severity, 2)
     elif laplacian_var < t.blur_soft:
-        defects.append(
-            f"резкость {laplacian_var:.1f} < {t.blur_soft} → недостаточная резкость"
-        )
+        defects.append(f"резкость {laplacian_var:.1f} < {t.blur_soft:g} → недостаточная резкость")
         severity = max(severity, 1)
 
     # Однотонность
     if brightness_std < t.flat_std:
         defects.append(
-            f"стандартное отклонение яркости {brightness_std:.1f} < {t.flat_std} → почти однотонное"
+            f"стандартное отклонение яркости {brightness_std:.1f} < {t.flat_std:g} → почти однотонное"
         )
         severity = max(severity, 2)
+    elif brightness_std < t.flat_std_soft:
+        defects.append(
+            f"стандартное отклонение яркости {brightness_std:.1f} < {t.flat_std_soft:g} "
+            "→ низкий контраст"
+        )
+        severity = max(severity, 1)
 
     # Детали (энтропия)
     if entropy < t.low_detail_entropy:
-        defects.append(
-            f"энтропия {entropy:.2f} < {t.low_detail_entropy} → нет выраженных деталей"
-        )
+        defects.append(f"энтропия {entropy:.2f} < {t.low_detail_entropy:g} → отсутствие деталей")
+        severity = max(severity, 2)
+    elif entropy < t.low_detail_entropy_soft:
+        defects.append(f"энтропия {entropy:.2f} < {t.low_detail_entropy_soft:g} → мало деталей")
         severity = max(severity, 1)
 
     # Частичная утрата: нижняя часть кадра залита одним цветом (обрезанный файл)
@@ -131,14 +143,6 @@ def _assess_one(record: PhotoRecord, t: QualityThresholds) -> None:
 
 
 # --- вспомогательные функции -------------------------------------------------
-
-
-def _resize(image: Image.Image, max_side: int) -> Image.Image:
-    w, h = image.size
-    if max(w, h) <= max_side:
-        return image
-    scale = max_side / max(w, h)
-    return image.resize((max(1, int(w * scale)), max(1, int(h * scale))), Image.Resampling.BILINEAR)
 
 
 def _laplacian_var(gray: np.ndarray) -> float:

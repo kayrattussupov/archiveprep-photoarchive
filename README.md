@@ -8,7 +8,7 @@
 
 **Problem:** before handing photos over to the archive, the specialist manually reviews hundreds or thousands of images with random file names: checks quality, looks for duplicates, selects, renames files and compiles an inventory in Excel. This takes days, leads to missed duplicates and numbering errors, and risks damaging the originals.
 
-**What we improve:** the tool processes 150 photo documents in about 60 seconds. All processing is local; source files are never modified.
+**What we improve:** the tool processes 150 photo documents in about 15 seconds. All processing is local; source files are never modified.
 
 ## 2. What is implemented (by brief section)
 
@@ -23,16 +23,16 @@
 - ✅ Processing continues when a single file fails
 
 **4.2 Technical quality analysis** (every defect is reported with the measured value and the threshold)
-- ✅ Insufficient brightness (mean < 60)
-- ✅ Excessive brightness (mean > 200) / overexposure (> 25 % of pixels ≥ 250)
-- ✅ Insufficient sharpness (Laplacian variance < 100)
-- ✅ Heavy blur (Laplacian variance < 40)
-- ✅ Lack of visible detail (histogram entropy < 4.0 bits)
-- ✅ Near-uniform image (brightness standard deviation < 20)
+- ✅ Two levels per metric: a hard threshold gives “shows defects”, a soft one gives “needs review” (thresholds calibrated on the 150-photo dataset, see `spec/SPEC-core-quality.md`)
+- ✅ Insufficient brightness (mean < 60; soft: < 85)
+- ✅ Excessive brightness (mean > 200) / overexposure (> 25 % of pixels ≥ 250; soft: > 10 %)
+- ✅ Heavy blur (Laplacian variance < 40) / insufficient sharpness (soft: < 100)
+- ✅ Lack of visible detail (histogram entropy < 4.0 bits; soft: < 5.5)
+- ✅ Near-uniform image (brightness standard deviation < 20; soft: < 30)
 - ✅ Partial loss of the image: the bottom ≥ 10 % of the frame is filled with one colour (a truncated file padded with grey)
 - ✅ Categories: “no issues” / “needs review” / “shows defects” — “Анализ” (Analysis) tab
 - ✅ Note “results are advisory and do not determine archival value”
-- ✅ Adjustable thresholds in the sidebar (all 8): categories are recomputed at once without rescanning, decisions already made are kept; “Сбросить пороги” restores the defaults
+- ✅ Adjustable thresholds in the sidebar (all 12, hard and soft): categories are recomputed at once without rescanning, decisions already made are kept; “Сбросить пороги” restores the defaults
 
 **4.3 Duplicates** — “Дубликаты” (Duplicates) tab
 - ✅ Exact duplicates by content (SHA-256), regardless of file name
@@ -71,11 +71,11 @@
 - ✅ Free disk space is checked before copying; an error on one file does not stop the rest
 
 **4.6 Final register (XLSX and CSV)** — “Итог” (Summary) tab (`archiveprep/core/registry.py`)
-- ✅ `registry.xlsx` (openpyxl, “Реестр” sheet, highlighted header, auto column width) and `registry.csv` (UTF-8 with BOM — Excel opens Cyrillic without settings)
+- ✅ `registry.xlsx` (openpyxl, “Реестр” sheet, highlighted frozen header with autofilter, auto column width, numeric size) and `registry.csv` (UTF-8 with BOM, `;` separator — Russian-locale Excel opens it by double click with Cyrillic and columns intact)
 - ✅ 17 columns in the brief’s order: No., original name, new name, authors, date taken, format, size, resolution
 - ✅ Check result, defects, duplicate status, selection result
 - ✅ SHA-256 of original and copy, “copy verified” flag, date source, relative path
-- ✅ Broken files go to `errors.csv` with the reason and SHA-256 matches
+- ✅ Broken files go to `errors.csv` with the reason and SHA-256 matches (the file is always written; header only when there are no errors)
 - ✅ “Download XLSX”, “Download CSV” and “Decision log” buttons in the UI
 
 **4.7 Statistics** — “Итог” (Summary) tab and `summary.txt` in the output folder
@@ -89,6 +89,8 @@
 
 **CLI:**
 - ✅ `python -m archiveprep <folder> --out <folder> [--template ...] [--start N] [--dry-run]`
+- ✅ `--dry-run`: analysis only — the register, `summary.txt`, `errors.csv` and the decision log are written, no files are copied (“new name” stays empty)
+- ✅ Auto-selection and duplicate choices are recorded in `decisions_log.csv`
 - ✅ Full cycle in one command without the UI
 
 ## 3. Technologies and third-party components
@@ -113,14 +115,12 @@ Requirements: Python 3.10 or newer (https://www.python.org/downloads/); internet
 **Windows — one command** (PowerShell needs the `.\` prefix; in cmd plain `run.bat` works):
 
 ```powershell
-cd Everyday
 .\run.bat
 ```
 
 **Linux / macOS — one command:**
 
 ```bash
-cd Everyday
 ./run.sh
 ```
 
@@ -131,7 +131,6 @@ If the project sits in a synced folder (Google Drive, OneDrive), keep the enviro
 Manually, without the script:
 
 ```bash
-cd Everyday
 python -m venv .venv
 .venv\Scripts\activate            # Windows
 # source .venv/bin/activate       # Linux / macOS
@@ -148,7 +147,7 @@ python -m archiveprep <folder> --out output --template "F708_OP1_D25_{###}" --st
 ## 5. How to verify the main scenario
 
 1. Start the app (section 4).
-2. **“Загрузка”** (Upload) tab: enter the path `tests/data/archive_space_150` (relative to the `Everyday/` folder the app is started from) → “Найти фотографии” (Find photos).
+2. **“Загрузка”** (Upload) tab: enter the path `tests/data/archive_space_150` (relative to the repository root the app is started from) → “Найти фотографии” (Find photos).
    - Expected: 150 files, 139 processed, 11 failed (broken/zeroed). One group of exact duplicates.
 3. **“Анализ”** (Analysis) tab: review categories and defects. Every defect has a reason with a number.
 4. **“Дубликаты”** (Duplicates) tab: one group of 2 files with a recommended copy. Click “Применить” (Apply) — the other copy becomes “Excluded”.
@@ -159,11 +158,11 @@ python -m archiveprep <folder> --out output --template "F708_OP1_D25_{###}" --st
 Automated tests:
 
 ```bash
-cd Everyday
-python -m pytest -q   # in the activated .venv
+python -m pytest -q                   # in the activated .venv
+python -m pytest -q -m "not dataset"  # without the organizers' dataset
 ```
 
-Expected: 255 passed, 1 skipped.
+Expected: all tests pass (1 skipped on Windows: Kazakh letters do not fit Windows-1251).
 
 > **Note:** the 150-photo Archive Space dataset belongs to the Claude Code Build Day Astana organizers and is not included in this repository. Put the photos into `tests/data/archive_space_150/` to run the dataset-based tests and the scenario above; without them those tests are skipped.
 
@@ -199,7 +198,7 @@ Full list of expected dataset facts — [`tests/data/archive_space_150/expected.
 
 **What the agent did:** found the root cause — drive C: was 100 % full, so `pip install` could not create temporary files. It showed which folders to clean. After clearing old temporary folders pytest went green — 154 passed, 1 skipped — with no code changes.
 
-Working rules for the agent: [`CLAUDE.md`](../CLAUDE.md). Specification: [`docs/spec.md`](../docs/spec.md). Work log: [`docs/claude-code-log.md`](../docs/claude-code-log.md).
+Specification: [`spec/SPEC.md`](spec/SPEC.md) and the module specs in [`spec/`](spec/) (map: [`spec/capability-map.md`](spec/capability-map.md)).
 
 ## Limitations
 
@@ -211,6 +210,6 @@ Working rules for the agent: [`CLAUDE.md`](../CLAUDE.md). Specification: [`docs/
 - Bulk actions (“Отобрать все без замечаний”, “Исключить все с недостатками”) only touch photos with **no decision yet**. A decision already made — by hand or by choosing a copy in a duplicate group — is never overridden; change it with the per-row buttons or “Отменить” (Undo). Pressing a bulk button again therefore reports that nothing changed.
 - Only JPEG, PNG and TIFF are supported. HEIC, RAW (CR2, NEF, ARW) and other formats are not.
 - Authors and camera are read from EXIF; most archival scans have no EXIF, so these fields stay empty.
-- Exact duplicates only (SHA-256). Visually similar but different files are not grouped.
+- Exact duplicates are found by SHA-256; visually similar frames by a perceptual hash (advisory, see the first item).
 - The interface is in Russian only. Kazakh (`kk`) is not implemented.
-- Perceptual hashing and AI image descriptions are not implemented.
+- AI image descriptions are not implemented.

@@ -19,6 +19,8 @@ from archiveprep.config import (
     CATEGORY_DEFECT,
     CATEGORY_OK,
     DECISION_LABELS,
+    CSV_DELIMITER,
+    CSV_LINE_TERMINATOR,
     DECISIONS_LOG_COLUMNS,
     DECISIONS_LOG_NAME,
     MSG_UNDO_LABEL,
@@ -79,7 +81,7 @@ def write_decisions_log(log: Iterable[LogEntry], out_dir: Path) -> Path:
     out_dir.mkdir(parents=True, exist_ok=True)
     path = out_dir / DECISIONS_LOG_NAME
     with path.open("w", newline="", encoding="utf-8-sig") as f:
-        writer = csv.writer(f)
+        writer = csv.writer(f, delimiter=CSV_DELIMITER, lineterminator=CSV_LINE_TERMINATOR)
         writer.writerow(DECISIONS_LOG_COLUMNS)
         writer.writerows(entry.as_row() for entry in log)
     return path

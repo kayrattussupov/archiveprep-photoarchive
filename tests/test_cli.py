@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from archiveprep import config as C
 from archiveprep.__main__ import EXIT_BAD_INPUT, EXIT_OK, main
 
 from conftest import READABLE_NAMES
@@ -41,7 +42,7 @@ def test_full_run_creates_copies_and_registry(photo_dir: Path, tmp_path: Path, c
     assert (out_dir / "registry.csv").exists()
 
     with (out_dir / "registry.csv").open(encoding="utf-8-sig", newline="") as f:
-        rows = list(csv.DictReader(f))
+        rows = list(csv.DictReader(f, delimiter=";"))
     copied_rows = [r for r in rows if r["Новое имя"]]
     assert len(copied_rows) == len(copies)
     assert all(r["Копия сверена"] == "да" for r in copied_rows)
@@ -60,17 +61,41 @@ def test_duplicate_pair_gives_one_copy(photo_dir: Path, tmp_path: Path):
     assert len(hashes) == len(set(hashes))
 
 
-def test_dry_run_writes_nothing(photo_dir: Path, tmp_path: Path, capsys):
+def test_dry_run_writes_registry_without_copies(photo_dir: Path, tmp_path: Path, capsys):
+    """--dry-run: анализ, реестр, сводка и журнал; копий нет, «Новое имя» пустое (SPEC-app-cli)."""
+    before = snapshot(photo_dir)
     out_root = tmp_path / "out"
     assert main([str(photo_dir), "--out", str(out_root), "--dry-run", "--template", "A_{n}"]) == EXIT_OK
-    assert not out_root.exists()
     out = capsys.readouterr().out
     assert "-> A_1." in out
     assert "--dry-run" in out
 
+    out_dir = only_output_dir(out_root)
+    names = {p.name for p in out_dir.iterdir()}
+    assert {"registry.csv", "registry.xlsx", "summary.txt", "errors.csv", C.DECISIONS_LOG_NAME} <= names
+    assert not any(n.startswith("A_") for n in names), "в --dry-run файлы не копируются"
+    with (out_dir / "registry.csv").open(encoding="utf-8-sig", newline="") as f:
+        rows = list(csv.DictReader(f, delimiter=";"))
+    assert rows and all(r["Новое имя"] == "" for r in rows)
+    assert "--dry-run" in (out_dir / "summary.txt").read_text(encoding="utf-8")
+    assert snapshot(photo_dir) == before
+
+
+def test_cli_auto_select_goes_to_decisions_log(photo_dir: Path, tmp_path: Path):
+    """Автоотбор и выбор в группе дублей записаны в decisions_log.csv."""
+    out_root = tmp_path / "out"
+    assert main([str(photo_dir), "--out", str(out_root), "--select", "ok,review,defect", "-q"]) == EXIT_OK
+    log_path = only_output_dir(out_root) / C.DECISIONS_LOG_NAME
+    with log_path.open(encoding="utf-8-sig", newline="") as f:
+        rows = list(csv.reader(f, delimiter=";"))
+    assert rows[0] == list(C.DECISIONS_LOG_COLUMNS)
+    sources = {row[1] for row in rows[1:]}
+    assert C.SOURCE_LABELS["bulk"] in sources
+    assert C.SOURCE_LABELS["duplicate"] in sources
+
 
 def test_start_number(photo_dir: Path, tmp_path: Path, capsys):
-    assert main([str(photo_dir), "--dry-run", "--template", "N_{###}", "--start", "42"]) == EXIT_OK
+    assert main([str(photo_dir), "--out", str(tmp_path / "out"), "--dry-run", "--template", "N_{###}", "--start", "42"]) == EXIT_OK
     assert "N_042." in capsys.readouterr().out
 
 

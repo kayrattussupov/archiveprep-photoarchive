@@ -1,6 +1,6 @@
 """Сквозной сценарий демо на коллекции организаторов (150 фото).
 
-Проверяет ровно то, что покажем на видео (`docs/spec.md`, раздел 2):
+Проверяет ровно то, что покажем на видео (spec/SPEC.md, критерии приёмки):
 папка -> опись -> качество -> дубликаты -> отбор с отменой -> копии по шаблону -> реестр.
 
 Числа берём из `expected.json`, а не пишем руками.
@@ -24,6 +24,11 @@ from archiveprep.core.rename import build_rename_plan
 from archiveprep.core.export import create_output_dir, copy_selected
 from archiveprep.core.registry import compute_statistics, write_registry, write_summary, REGISTRY_COLUMNS
 from archiveprep.config import DEFAULT_THRESHOLDS
+
+pytestmark = [
+    pytest.mark.dataset,
+    pytest.mark.skipif(not DATASET_DIR.is_dir(), reason="датасет организаторов не найден"),
+]
 
 
 def _sha256_file(path: Path) -> str:
@@ -177,15 +182,14 @@ def test_demo_scenario(expected: dict, with_duplicates, tmp_path):
     summary_path = write_summary(result, stats, out_dir)
     assert summary_path.exists()
 
-    # --- 7. Исходная папка не изменилась ---
-    current_files = {p.name: _sha256_file(p) for p in DATASET_DIR.iterdir() if p.is_file()}
-    expected_files_set = set(expected["broken"]) | {
-        f"IMG_{x}.jpg" for x in []  # просто проверим все файлы не тронуты
-    }
-    # Проверяем, что ни один файл датасета не изменился (SHA-256 совпадает с тем, что было до scan)
-    # Мы не сохраняли SHA-256 до, но можем проверить что количество файлов не изменилось
-    dataset_files = list(DATASET_DIR.iterdir())
-    image_files = [f for f in dataset_files if f.suffix.lower() in (".jpg", ".jpeg") and f.is_file()]
+    # --- 7. Исходная папка не изменилась (критерий приёмки №8) ---
+    # SHA-256 каждого исходника сейчас совпадает с хешем, посчитанным при описи.
+    for record in result.records:
+        if record.sha256:
+            assert _sha256_file(record.path) == record.sha256, f"исходник изменился: {record.name}"
+    image_files = [
+        f for f in DATASET_DIR.iterdir() if f.suffix.lower() in (".jpg", ".jpeg") and f.is_file()
+    ]
     assert len(image_files) == expected["total_files"], (
         f"число файлов в датасете изменилось: {len(image_files)} != {expected['total_files']}"
     )
