@@ -165,7 +165,12 @@ def _render_readable_table(result: ScanResult) -> None:
 
 def _render_errors_table(result: ScanResult) -> None:
     rows = [
-        {"Исходное имя": record.name, "Размер": format_size(record.size_bytes), "Причина": record.error}
+        {
+            "Исходное имя": record.name,
+            "Размер": format_size(record.size_bytes),
+            "Причина": record.error,
+            C.ERRORS_INTACT_COLUMN: ", ".join(record.intact_copies) or "—",
+        }
         for record in result.errors
     ]
     st.dataframe(rows, hide_index=True, use_container_width=True)

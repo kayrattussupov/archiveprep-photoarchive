@@ -16,6 +16,7 @@ from archiveprep.config import (
     CATEGORY_OK,
     CATEGORY_REVIEW,
     ERRORS_DUPLICATE_COLUMN,
+    ERRORS_INTACT_COLUMN,
     MSG_DUPLICATE_OF,
 )
 from archiveprep.core.scan import PhotoRecord, ScanResult
@@ -145,6 +146,7 @@ def write_registry(
                 "SHA-256": r.sha256 or "",
                 "Причина ошибки": r.error or "",
                 ERRORS_DUPLICATE_COLUMN: _error_duplicate_note(r, result.records),
+                ERRORS_INTACT_COLUMN: ", ".join(r.intact_copies),
             }
             for r in result.errors
         ]
