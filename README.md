@@ -29,9 +29,10 @@
 - ✅ Heavy blur (Laplacian variance < 40)
 - ✅ Lack of visible detail (histogram entropy < 4.0 bits)
 - ✅ Near-uniform image (brightness standard deviation < 20)
+- ✅ Partial loss of the image: the bottom ≥ 10 % of the frame is filled with one colour (a truncated file padded with grey)
 - ✅ Categories: “no issues” / “needs review” / “shows defects” — “Анализ” (Analysis) tab
 - ✅ Note “results are advisory and do not determine archival value”
-- ✅ Adjustable thresholds in the sidebar
+- ✅ Adjustable thresholds in the sidebar (all 8): categories are recomputed at once without rescanning, decisions already made are kept; “Сбросить пороги” restores the defaults
 
 **4.3 Duplicates** — “Дубликаты” (Duplicates) tab
 - ✅ Exact duplicates by content (SHA-256), regardless of file name
@@ -101,7 +102,7 @@ Versions are pinned in [`requirements.txt`](requirements.txt).
 | Pillow | library | 13.0.0 (12.3.0 on Python 3.10) | reading JPEG/PNG/TIFF, EXIF, previews | MIT-CMU |
 | numpy | library | 2.5.5 (2.4.6 on Python 3.11, 2.2.6 on Python 3.10) | quality metrics (brightness, Laplacian, entropy) | BSD-3-Clause |
 | openpyxl | library | 3.1.5 | XLSX register | MIT |
-| pytest | library | 8.3.5 | 246 automated tests | MIT |
+| pytest | library | 8.3.5 | 255 automated tests | MIT |
 | Archive Space dataset (150 photos) | dataset | — | development and tests; [`tests/data/archive_space_150/`](tests/data/archive_space_150/) | provided by the Claude Code Build Day Astana organizers |
 | Superpowers (obra/superpowers) | Claude Code skills (development tool, not part of the app) | 7.0.2 | brainstorming → plan → TDD → verification; `.claude/skills/` | MIT, github.com/obra/superpowers |
 
@@ -162,7 +163,7 @@ cd Everyday
 python -m pytest -q   # in the activated .venv
 ```
 
-Expected: 246 passed, 1 skipped.
+Expected: 255 passed, 1 skipped.
 
 > **Note:** the 150-photo Archive Space dataset belongs to the Claude Code Build Day Astana organizers and is not included in this repository. Put the photos into `tests/data/archive_space_150/` to run the dataset-based tests and the scenario above; without them those tests are skipped.
 
@@ -203,7 +204,7 @@ Working rules for the agent: [`CLAUDE.md`](../CLAUDE.md). Specification: [`docs/
 ## Limitations
 
 - Visually similar photos are found by a perceptual hash of the whole frame: a heuristic that can group neighbouring shots of one scene or miss strongly cropped/rotated copies. Orientation is not normalised (EXIF rotation is ignored). The result is advisory.
-- Quality metrics are heuristic (Laplacian, brightness, entropy) and do not consider image meaning. **The verdict is advisory: the final decision on every photo is made by the archivist**, the app never excludes, deletes or renames anything on its own.
+- Quality metrics are heuristic (Laplacian, brightness, entropy, uniform fill at the bottom) and do not consider image meaning. A local glare spot on an otherwise normal frame is not detected. **The verdict is advisory: the final decision on every photo is made by the archivist**, the app never excludes, deletes or renames anything on its own.
 - Input is a **local folder only**. Zip and other archives, network shares addressed by URL, and cloud storage are not supported — unpack the archive to a folder first.
 - Only the selected folder is scanned; **subfolders are ignored** in the interface. Recursive traversal is available in the CLI only (`python -m archiveprep <folder> --recursive`).
 - **No limit on photo size**, but processing slows down noticeably on very large scans (above roughly 50 MP): every file is decoded in full and hashed with SHA-256. Images above Pillow's safety limit (~179 MP) are not processed at all — they go to the error list with the reason “Изображение слишком большое для обработки”.

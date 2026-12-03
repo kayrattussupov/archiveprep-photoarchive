@@ -14,6 +14,7 @@ from archiveprep import config
 from archiveprep.core import export
 from archiveprep.core.export import (
     ExportError,
+    clear_copy_results,
     copy_selected,
     create_output_dir,
     existing_names,
@@ -197,3 +198,33 @@ def test_not_enough_space_stops_before_copying(tmp_path: Path, source: Path, mon
 def test_core_has_no_streamlit_import():
     text = Path(export.__file__).read_text(encoding="utf-8")
     assert "streamlit" not in text
+
+
+def test_second_export_drops_copy_fields_of_now_excluded(tmp_path: Path, source: Path):
+    """Повторный экспорт: исключённый после первого экспорта снимок не числится скопированным."""
+    recs = records(source)
+    first = create_output_dir(tmp_path / "out", source, now=NOW)
+    copy_selected(build_preview(recs, "A_{###}", 1, existing_names(first)), first)
+    assert recs[0].new_name == "A_001.jpg" and recs[0].copy_ok is True
+
+    recs[0].decision = "excluded"
+    second = create_output_dir(tmp_path / "out", source, now=NOW)
+    clear_copy_results(recs)
+    copy_selected(build_preview(recs, "B_{###}", 1, existing_names(second)), second)
+
+    assert (recs[0].new_name, recs[0].copy_sha256, recs[0].copy_ok) == (None, None, None)
+    assert [r.new_name for r in recs[1:]] == ["B_001.jpg", "B_002.jpg"]
+
+
+def test_failed_copy_has_no_stale_new_name(tmp_path: Path, source: Path, monkeypatch):
+    recs = records(source)
+    first = create_output_dir(tmp_path / "out", source, now=NOW)
+    copy_selected(build_preview(recs, "A_{###}", 1, existing_names(first)), first)
+
+    def broken(_src, _dst):
+        raise OSError("диск отвалился")
+
+    monkeypatch.setattr(export, "_copy_exclusive", broken)
+    second = create_output_dir(tmp_path / "out", source, now=NOW)
+    copy_selected(build_preview(recs, "B_{###}", 1, existing_names(second)), second)
+    assert all(r.copy_ok is False and r.new_name is None and r.copy_sha256 is None for r in recs)

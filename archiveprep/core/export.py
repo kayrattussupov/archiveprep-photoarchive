@@ -120,6 +120,19 @@ def existing_names(out_dir: Path) -> frozenset[str]:
 # --- копирование -------------------------------------------------------------
 
 
+def clear_copy_results(records) -> None:
+    """Забыть результаты прошлого экспорта (``new_name``, ``copy_sha256``, ``copy_ok``).
+
+    Вызывается перед каждым экспортом по всем записям описи: иначе снимок,
+    исключённый после прошлого экспорта, попадёт в новый реестр со старым
+    именем и пометкой «Копия сверена: да», хотя в новой папке его нет.
+    """
+    for record in records:
+        record.new_name = None
+        record.copy_sha256 = None
+        record.copy_ok = None
+
+
 def copy_selected(
     plan: RenamePlan,
     out_dir: Path,
@@ -145,6 +158,7 @@ def copy_selected(
 
     for done, item in enumerate(items, start=1):
         record = item.record
+        clear_copy_results([record])  # без следов прошлого экспорта, даже если копия не удастся
         dst = out_dir / item.new_name
         if dst.exists():
             record.copy_ok = False

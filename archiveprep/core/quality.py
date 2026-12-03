@@ -19,6 +19,8 @@ from archiveprep.config import (
     CATEGORY_OK,
     CATEGORY_REVIEW,
     DEFAULT_THRESHOLDS,
+    PARTIAL_LOSS_MAX_SHARE,
+    PARTIAL_LOSS_ROW_TOLERANCE,
     QualityThresholds,
 )
 from archiveprep.core.scan import PhotoRecord, ScanResult, to_rgb8
@@ -44,7 +46,10 @@ def assess_one(
     _assess_one(record, thresholds)
 
 
-def _assess_one(record: PhotoRecord, t: QualityThresholds) -> None:
+def _analysis_gray(record: PhotoRecord) -> np.ndarray | None:
+    """Яркость для метрик: norm_gray из описи, иначе файл открывается заново."""
+    if record.norm_gray is not None:
+        return record.norm_gray.astype(np.float64)
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", Image.DecompressionBombWarning)
@@ -52,9 +57,14 @@ def _assess_one(record: PhotoRecord, t: QualityThresholds) -> None:
                 image.load()
                 small = _resize(to_rgb8(image), ANALYSIS_MAX_SIDE)
     except Exception:
-        return  # битый файл — не оцениваем качество
+        return None  # битый файл — не оцениваем качество
+    return np.asarray(small.convert("L"), dtype=np.float64)
 
-    gray = np.asarray(small.convert("L"), dtype=np.float64)
+
+def _assess_one(record: PhotoRecord, t: QualityThresholds) -> None:
+    gray = _analysis_gray(record)
+    if gray is None:
+        return
 
     brightness_mean = float(gray.mean())
     brightness_std = float(gray.std())
@@ -107,6 +117,15 @@ def _assess_one(record: PhotoRecord, t: QualityThresholds) -> None:
         )
         severity = max(severity, 1)
 
+    # Частичная утрата: нижняя часть кадра залита одним цветом (обрезанный файл)
+    loss_share = _flat_bottom_share(gray)
+    if t.partial_loss_share <= loss_share < PARTIAL_LOSS_MAX_SHARE:
+        defects.append(
+            f"нижние {loss_share * 100:.0f}% кадра однотонные ≥ {t.partial_loss_share * 100:.0f}% "
+            "→ возможна утрата части изображения"
+        )
+        severity = max(severity, 2)
+
     record.defects = defects
     record.category = (CATEGORY_DEFECT, CATEGORY_REVIEW, CATEGORY_OK)[2 - min(severity, 2)]
 
@@ -132,6 +151,22 @@ def _laplacian_var(gray: np.ndarray) -> float:
         - 4.0 * gray[1:-1, 1:-1]
     )
     return float(np.var(lap))
+
+
+def _flat_bottom_share(gray: np.ndarray) -> float:
+    """Доля высоты кадра снизу, залитая одним цветом (0..1)."""
+    height = gray.shape[0]
+    if height == 0:
+        return 0.0
+    row_std = gray.std(axis=1)
+    row_mean = gray.mean(axis=1)
+    fill = row_mean[-1]
+    flat_rows = 0
+    for std, mean in zip(row_std[::-1], row_mean[::-1]):
+        if std >= PARTIAL_LOSS_ROW_TOLERANCE or abs(mean - fill) >= PARTIAL_LOSS_ROW_TOLERANCE:
+            break
+        flat_rows += 1
+    return flat_rows / height
 
 
 def _entropy(gray: np.ndarray) -> float:

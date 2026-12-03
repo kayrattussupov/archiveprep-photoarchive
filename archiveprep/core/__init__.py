@@ -12,6 +12,7 @@ from archiveprep.core.rename import (
 from archiveprep.core.export import (
     ExportError,
     ExportResult,
+    clear_copy_results,
     copy_selected,
     create_output_dir,
     existing_names,
@@ -33,6 +34,7 @@ __all__ = [
     "build_rename_plan",
     "ExportError",
     "ExportResult",
+    "clear_copy_results",
     "copy_selected",
     "create_output_dir",
     "existing_names",

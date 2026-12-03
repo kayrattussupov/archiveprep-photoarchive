@@ -149,3 +149,45 @@ def test_assess_quality_skips_broken(photo_dir: Path) -> None:
         assert record.category == "", (
             f"{record.name}: у ошибочной записи не должно быть категории"
         )
+
+
+def _with_gray_bottom(share: float, value: int = 128) -> Image.Image:
+    """Нормальный снимок, у которого нижняя часть залита одним цветом (как обрезанный JPEG)."""
+    array = np.asarray(normal_image()).copy()
+    height = array.shape[0]
+    array[int(height * (1 - share)) :, :, :] = value
+    return Image.fromarray(array)
+
+
+def test_gray_filled_bottom_is_partial_loss_defect(tmp_path: Path) -> None:
+    record = _make_record(_with_gray_bottom(0.4), tmp_path)
+    assess_one(record)
+    assert record.category == CATEGORY_DEFECT
+    loss = [d for d in record.defects if "утрат" in d]
+    assert loss, record.defects
+    assert "%" in loss[0]  # причина с измеренной долей и порогом
+
+
+def test_thin_uniform_bottom_border_is_not_loss(tmp_path: Path) -> None:
+    record = _make_record(_with_gray_bottom(0.04, value=255), tmp_path)
+    assess_one(record)
+    assert not any("утрат" in d for d in record.defects)
+    assert record.category == CATEGORY_OK
+
+
+def test_fully_flat_image_not_reported_as_loss(tmp_path: Path) -> None:
+    record = _make_record(flat_image(), tmp_path)
+    assess_one(record)
+    assert not any("утрат" in d for d in record.defects)
+
+
+def test_quality_uses_norm_gray_without_reopening_file(tmp_path: Path) -> None:
+    """Метрики считаются по norm_gray из описи: файл второй раз не декодируется."""
+    from archiveprep.core.scan import scan_file
+
+    path = tmp_path / "dark.jpg"
+    dark_image().save(path, quality=92)
+    record = scan_file(path, tmp_path)
+    path.unlink()  # если quality полезет в файл, оценки не будет
+    assess_one(record)
+    assert record.category == CATEGORY_DEFECT
