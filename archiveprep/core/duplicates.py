@@ -1,7 +1,8 @@
 """Точные дубликаты: файлы с одинаковым SHA-256 независимо от имени.
 
 В группы попадают только читаемые файлы. Битые файлы с одинаковым содержимым
-в группы не входят, но получают пометку `duplicate_note`.
+в группы не входят, но получают пометку `duplicate_note`. Для битого файла ищется
+и его целая копия: читаемый файл, в котором целиком встречаются уцелевшие байты.
 Модуль ничего не удаляет: он только предлагает экземпляр и объясняет выбор.
 """
 
@@ -11,11 +12,14 @@ from dataclasses import dataclass, field
 
 from archiveprep.config import (
     DUP_NOTE_BROKEN,
+    DUP_NOTE_BROKEN_BASE,
+    DUP_NOTE_INTACT,
     DUP_NOTE_COPY,
     DUP_NOTE_RECOMMENDED,
     DUP_REASON_IDENTICAL,
     DUP_REASON_RESOLUTION,
     DUP_REASON_SIZE,
+    INTACT_COPY_MIN_BYTES,
 )
 from archiveprep.core.scan import PhotoRecord, format_size
 
@@ -79,6 +83,51 @@ def _reason(ranked: list[PhotoRecord]) -> str:
     return DUP_REASON_IDENTICAL
 
 
+def _surviving_bytes(data: bytes) -> bytes:
+    """Содержимое битого файла без нулевых байтов в начале и в конце."""
+    return data.strip(b"\x00")
+
+
+def _find_intact_copies(records: list[PhotoRecord]) -> None:
+    """Для битых файлов найти читаемые файлы, в которых целиком лежат их уцелевшие байты.
+
+    Типичная порча архива: начало файла обнулено, хвост обрезан, а середина совпадает
+    с оригиналом байт в байт. Читаемые файлы читаются по одному и только если есть
+    что искать. Короткие остатки (меньше INTACT_COPY_MIN_BYTES) не сравниваются:
+    пара байтов вроде маркера конца JPEG есть в любом снимке.
+    """
+    broken: list[tuple[PhotoRecord, bytes]] = []
+    for record in records:
+        if record.ok or record.size_bytes < INTACT_COPY_MIN_BYTES:
+            continue
+        try:
+            rest = _surviving_bytes(record.path.read_bytes())
+        except OSError:
+            continue
+        if len(rest) >= INTACT_COPY_MIN_BYTES:
+            broken.append((record, rest))
+    if not broken:
+        return
+
+    readable = sorted((r for r in records if r.ok), key=lambda record: record.name.lower())
+    shortest = min(len(rest) for _, rest in broken)
+    for candidate in readable:
+        if candidate.size_bytes < shortest:
+            continue
+        try:
+            data = candidate.path.read_bytes()
+        except OSError:
+            continue
+        for record, rest in broken:
+            if len(rest) <= len(data) and rest in data:
+                record.intact_copies.append(candidate.name)
+
+    for record, _ in broken:
+        if record.intact_copies:
+            part = DUP_NOTE_INTACT.format(names=", ".join(record.intact_copies))
+            record.duplicate_note = f"{record.duplicate_note or DUP_NOTE_BROKEN_BASE}; {part}"
+
+
 def find_duplicates(source) -> list[DuplicateGroup]:
     """Найти группы точных дубликатов и проставить `duplicate_note` в записях описи.
 
@@ -92,6 +141,7 @@ def find_duplicates(source) -> list[DuplicateGroup]:
         record.duplicate_note = None
         record.duplicate_group = None
         record.is_dup_recommended = False
+        record.intact_copies = []
 
     groups: list[DuplicateGroup] = []
     for digest, members in group_by_hash(records).items():
@@ -114,6 +164,8 @@ def find_duplicates(source) -> list[DuplicateGroup]:
         for record in twins:
             names = ", ".join(other.name for other in twins if other is not record)
             record.duplicate_note = DUP_NOTE_BROKEN.format(names=names)
+
+    _find_intact_copies(records)
 
     groups.sort(key=lambda group: group.recommended.name.lower())
     for group_id, group in enumerate(groups):

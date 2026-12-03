@@ -108,3 +108,83 @@ def test_dataset_has_one_group_of_two(dataset_records):
     notes = {r.name: r.duplicate_note for r in dataset_records}
     for name in broken_pair:
         assert notes[name] and notes[name].startswith("повреждён")
+
+
+# --- целые копии битых файлов ------------------------------------------------
+
+
+def _noise_jpeg(path: Path, seed: int) -> None:
+    import numpy as np
+
+    pixels = np.random.default_rng(seed).integers(0, 256, (160, 160, 3), dtype=np.uint8)
+    Image.fromarray(pixels).save(path, quality=90)
+
+
+def _damage(path: Path, source: Path, keep: float = 0.6) -> None:
+    """Как в датасете: начало обнулено, файл обрезан, в конце два нулевых байта."""
+    data = source.read_bytes()
+    cut = int(len(data) * keep)
+    path.write_bytes(b"\x00" * 4096 + data[4096:cut] + b"\x00\x00")
+
+
+def test_broken_file_points_to_intact_copy(tmp_path: Path):
+    _noise_jpeg(tmp_path / "original.jpg", seed=1)
+    _noise_jpeg(tmp_path / "other.jpg", seed=2)
+    _damage(tmp_path / "damaged.jpg", tmp_path / "original.jpg")
+    result = scan_folder(tmp_path, thumbnails=False, analysis=False)
+    find_duplicates(result)
+    damaged = next(r for r in result.records if r.name == "damaged.jpg")
+    assert not damaged.ok
+    assert damaged.intact_copies == ["original.jpg"]
+    assert damaged.duplicate_note == "повреждён; целая копия: original.jpg"
+    assert all(r.intact_copies == [] for r in result.records if r.ok)
+
+
+def test_tiny_or_unrelated_broken_files_get_no_intact_copy(tmp_path: Path):
+    _noise_jpeg(tmp_path / "original.jpg", seed=1)
+    _noise_jpeg(tmp_path / "foreign.jpg", seed=3)
+    _damage(tmp_path / "damaged.jpg", tmp_path / "foreign.jpg")
+    (tmp_path / "foreign.jpg").unlink()
+    (tmp_path / "tiny.jpg").write_bytes(b"\xff\xd9")
+    result = scan_folder(tmp_path, thumbnails=False, analysis=False)
+    find_duplicates(result)
+    for record in result.records:
+        assert record.intact_copies == []
+        assert record.duplicate_note is None
+
+
+def test_intact_copy_notes_reset_on_repeat(tmp_path: Path):
+    _noise_jpeg(tmp_path / "original.jpg", seed=1)
+    _damage(tmp_path / "damaged.jpg", tmp_path / "original.jpg")
+    result = scan_folder(tmp_path, thumbnails=False, analysis=False)
+    find_duplicates(result)
+    (tmp_path / "original.jpg").unlink()
+    result.records = [r for r in result.records if r.name == "damaged.jpg"]
+    find_duplicates(result)
+    assert result.records[0].intact_copies == []
+    assert result.records[0].duplicate_note is None
+
+
+DATASET_INTACT_COPIES = {
+    "IMG_1F22A63E2AA5.jpg": ["IMG_59A9A785FDF0.jpg"],
+    "IMG_2B2C264C4AF9.jpg": ["IMG_09A2DE5150A5.jpg"],
+    "IMG_4554A3686C4B.jpg": ["IMG_D36403D7DA48.jpg"],
+    "IMG_50DC8578E59A.jpg": ["IMG_E818E0E7FDCE.jpg"],
+    "IMG_756A326D522C.jpg": ["IMG_D60ADD1E0D1F.jpg"],
+    "IMG_8E30A84BBC15.jpg": ["IMG_42708A5DD0DA.jpg"],
+    "IMG_ADDB866E1D95.jpg": ["IMG_C48D944106F2.jpg"],
+    "IMG_B43FF762BE17.jpg": [],
+    "IMG_BB165BF62936.jpg": ["IMG_B5F450800AF0.jpg"],
+    "IMG_D72B9C63EFE4.jpg": ["IMG_769BA013251B.jpg"],
+    "IMG_E2209358480D.jpg": ["IMG_B5F450800AF0.jpg"],
+}
+
+
+def test_dataset_broken_files_find_their_intact_copies(dataset_records):
+    find_duplicates(dataset_records)
+    found = {r.name: r.intact_copies for r in dataset_records if not r.ok}
+    assert found == DATASET_INTACT_COPIES
+    twin = next(r for r in dataset_records if r.name == "IMG_BB165BF62936.jpg")
+    assert twin.duplicate_note == (
+        "повреждён; содержимое идентично: IMG_E2209358480D.jpg; целая копия: IMG_B5F450800AF0.jpg"
+    )

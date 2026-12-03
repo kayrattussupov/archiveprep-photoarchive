@@ -17,6 +17,7 @@ from archiveprep.config import (
     CATEGORY_OK,
     CATEGORY_REVIEW,
     ERRORS_DUPLICATE_COLUMN,
+    ERRORS_INTACT_COLUMN,
 )
 from archiveprep.core.registry import (
     REGISTRY_COLUMNS,
@@ -216,8 +217,10 @@ def test_errors_csv_has_reason_and_sha_match(result: ScanResult, tmp_path: Path)
         "SHA-256",
         "Причина ошибки",
         ERRORS_DUPLICATE_COLUMN,
+        ERRORS_INTACT_COLUMN,
     ]
     assert len(rows) == 1
+    assert rows[0][ERRORS_INTACT_COLUMN] == ""
     assert rows[0]["Исходное имя"] == "broken.jpg"
     assert rows[0]["Причина ошибки"] == "файл пустой"
     # битый файл в группы дублей не входит, но совпадение по SHA-256 показываем

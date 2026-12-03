@@ -96,6 +96,7 @@ class PhotoRecord:
     duplicate_group: int | None = None
     is_dup_recommended: bool = False
     duplicate_note: str | None = None
+    intact_copies: list[str] = field(default_factory=list)  # для битого: имена его целых копий
 
     # Поля визуально похожих (заполняет similar.py)
     similar_group: int | None = None
