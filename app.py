@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import base64
+from dataclasses import replace
 from pathlib import Path
 
 import streamlit as st
@@ -35,7 +36,7 @@ from archiveprep.core.decisions import (
     write_decisions_log,
 )
 from archiveprep.core.rename import RenamePlan, TemplateError, build_preview
-from archiveprep.core.export import ExportError, copy_selected, create_output_dir, existing_names
+from archiveprep.core.export import ExportError, clear_copy_results, copy_selected, create_output_dir, existing_names
 from archiveprep.core.osutil import is_inside, open_folder
 from archiveprep.core.registry import compute_statistics, write_registry, write_summary
 
@@ -80,6 +81,7 @@ def _run_scan(folder: str, thresholds: QualityThresholds) -> None:
     # Оценка качества
     quality_bar = st.progress(0.0, text="Оцениваю качество…")
     assess_quality(result, thresholds)
+    st.session_state["assessed_thresholds"] = thresholds
     quality_bar.empty()
 
     # Дубликаты
@@ -512,6 +514,7 @@ def render_rename_tab() -> None:
         def copy_progress(done: int, total: int, name: str) -> None:
             copy_bar.progress(done / total, text=C.UI_REN_COPYING.format(done=done, total=total, name=name))
 
+        clear_copy_results(result.records)
         exported = copy_selected(final_plan, out_dir, progress=copy_progress)
         copy_bar.empty()
         paths = write_registry(result, out_dir)
@@ -615,37 +618,55 @@ def render_summary_tab() -> None:
 # Боковая панель с порогами
 # ═══════════════════════════════════════════════════════════════════════════
 
+# Поле QualityThresholds → (подпись, минимум, максимум, шаг). Ключ виджета: thr_<поле>.
+_THRESHOLD_SLIDERS: dict[str, tuple[str, float, float, float]] = {
+    "dark_mean": ("Нижняя яркость (тёмные)", 0.0, 120.0, 1.0),
+    "bright_mean": ("Верхняя яркость (пересвет)", 150.0, 255.0, 1.0),
+    "overexposed_share": ("Доля засвеченных пикселей", 0.05, 1.0, 0.01),
+    "blur_strong": ("Размытие (сильное)", 0.0, 200.0, 1.0),
+    "blur_soft": ("Резкость (мягкое)", 0.0, 500.0, 1.0),
+    "flat_std": ("Однотонность (разброс яркости)", 0.0, 60.0, 1.0),
+    "low_detail_entropy": ("Энтропия (детали)", 0.0, 8.0, 0.1),
+    "partial_loss_share": ("Утрата части кадра (доля снизу)", 0.02, 0.9, 0.01),
+}
+
+
+def _reset_thresholds() -> None:
+    """Вернуть ползунки к значениям по умолчанию. Вызывается до отрисовки виджетов."""
+    for field in _THRESHOLD_SLIDERS:
+        st.session_state[f"thr_{field}"] = float(getattr(DEFAULT_THRESHOLDS, field))
+
+
 def _render_sidebar() -> QualityThresholds:
     with st.sidebar:
         st.subheader("⚙️ Пороги качества")
-        t = st.session_state.get("thresholds", DEFAULT_THRESHOLDS)
-
-        dark = st.slider("Нижняя яркость (тёмные)", 0.0, 120.0, t.dark_mean, step=1.0)
-        bright = st.slider("Верхняя яркость (пересвет)", 150.0, 255.0, t.bright_mean, step=1.0)
-        blur_s = st.slider("Размытие (сильное)", 0.0, 200.0, t.blur_strong, step=1.0)
-        blur_soft = st.slider("Резкость (мягкое)", 0.0, 500.0, t.blur_soft, step=1.0)
-        entropy = st.slider("Энтропия (детали)", 0.0, 8.0, t.low_detail_entropy, step=0.1)
-
-        new_t = QualityThresholds(
-            dark_mean=dark,
-            bright_mean=bright,
-            blur_strong=blur_s,
-            blur_soft=blur_soft,
-            low_detail_entropy=entropy,
-        )
-        st.session_state["thresholds"] = new_t
+        st.caption("Категории пересчитываются сразу, принятые решения об отборе не сбрасываются.")
+        values = {}
+        for field, (label, low, high, step) in _THRESHOLD_SLIDERS.items():
+            key = f"thr_{field}"
+            if key not in st.session_state:
+                st.session_state[key] = float(getattr(DEFAULT_THRESHOLDS, field))
+            values[field] = st.slider(label, low, high, step=step, key=key)
 
         st.divider()
-        if st.button("🔄 Сбросить пороги"):
-            st.session_state["thresholds"] = DEFAULT_THRESHOLDS
-            st.rerun()
+        st.button("🔄 Сбросить пороги", on_click=_reset_thresholds, key="reset_thresholds")
 
         if st.button("🗑️ Начать заново", type="secondary"):
-            for key in ["scan_result", "store", "plan", "export_result", "folder"]:
+            for key in ["scan_result", "store", "plan", "export_result", "folder", "assessed_thresholds"]:
                 st.session_state.pop(key, None)
             st.rerun()
 
-    return st.session_state.get("thresholds", DEFAULT_THRESHOLDS)
+    return replace(DEFAULT_THRESHOLDS, **values)
+
+
+def _reassess_if_thresholds_changed(thresholds: QualityThresholds) -> None:
+    """Пороги поменяли после загрузки — пересчитать категории без повторной описи."""
+    result: ScanResult | None = st.session_state.get("scan_result")
+    if result is None or st.session_state.get("assessed_thresholds") == thresholds:
+        return
+    with st.spinner("Пересчитываю категории по новым порогам…"):
+        assess_quality(result, thresholds)
+    st.session_state["assessed_thresholds"] = thresholds
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -659,6 +680,7 @@ def main() -> None:
     st.info(ADVISORY_NOTE)
 
     thresholds = _render_sidebar()
+    _reassess_if_thresholds_changed(thresholds)
 
     upload, analysis, duplicates, selection, rename, summary = st.tabs(TABS)
 

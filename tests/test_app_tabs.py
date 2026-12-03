@@ -121,3 +121,59 @@ def test_decisions_log_is_written_and_downloadable(scanned_app, tmp_path: Path):
 
     button = next(b for b in app.download_button if b.proto.id.endswith("dl_log") or "Журнал" in b.label)
     assert button.label == C.UI_SUM_DOWNLOAD_LOG
+
+
+def test_threshold_change_reassesses_without_rescan(scanned_app):
+    """Ползунок в боковой панели пересчитывает категории сразу, решения не сбрасываются."""
+    from archiveprep.config import CATEGORY_DEFECT
+
+    app = scanned_app
+    app.button(key="bulk_ok").click().run()
+    decisions = {r.name: r.decision for r in app.session_state["scan_result"].readable}
+    normal = next(r for r in app.session_state["scan_result"].readable if r.name == "normal.jpg")
+    assert normal.category != CATEGORY_DEFECT
+
+    app.slider(key="thr_flat_std").set_value(60.0).run()  # разброс яркости 34 < 60 → «однотонный»
+    assert not app.exception
+    readable = app.session_state["scan_result"].readable
+    normal = next(r for r in readable if r.name == "normal.jpg")
+    assert normal.category == CATEGORY_DEFECT
+    assert {r.name: r.decision for r in readable} == decisions
+
+
+def test_reset_thresholds_restores_sliders_and_categories(scanned_app):
+    from archiveprep.config import DEFAULT_THRESHOLDS
+
+    app = scanned_app
+    before = {r.name: r.category for r in app.session_state["scan_result"].readable}
+    app.slider(key="thr_flat_std").set_value(60.0).run()
+    assert {r.name: r.category for r in app.session_state["scan_result"].readable} != before
+
+    app.button(key="reset_thresholds").click().run()
+    assert not app.exception
+    assert app.slider(key="thr_flat_std").value == DEFAULT_THRESHOLDS.flat_std
+    assert {r.name: r.category for r in app.session_state["scan_result"].readable} == before
+
+
+def test_second_export_registry_has_no_stale_rows(scanned_app, tmp_path: Path):
+    """Экспорт → исключить снимок → экспорт: во втором реестре у него нет нового имени."""
+    import csv
+    import time
+
+    app = scanned_app
+    app.button(key="bulk_ok").click().run()
+    app.text_input(key="rename_out_root").set_value(str(tmp_path / "out")).run()
+    app.button(key="rename_confirm").click().run()
+
+    store = app.session_state["store"]
+    victim = next(r for r in app.session_state["scan_result"].readable if r.decision == "selected")
+    store.exclude(victim)
+    time.sleep(1.1)  # другая метка времени у выходной папки
+    app.run()
+    app.button(key="rename_confirm").click().run()
+    assert not app.exception and not app.error
+
+    second = sorted((tmp_path / "out").iterdir())[-1]
+    rows = list(csv.DictReader((second / "registry.csv").open(encoding="utf-8-sig")))
+    row = next(r for r in rows if r["Исходное имя"] == victim.name)
+    assert (row["Новое имя"], row["Копия сверена"]) == ("", "")

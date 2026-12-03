@@ -41,6 +41,7 @@ from archiveprep.core.registry import (  # noqa: E402
 )
 from archiveprep.core.export import (  # noqa: E402
     ExportError,
+    clear_copy_results,
     copy_selected,
     create_output_dir,
     existing_names,
@@ -158,6 +159,7 @@ def _run(args: argparse.Namespace) -> int:
         if plan.has_conflicts:
             lines = [C.CLI_ERR_CONFLICTS] + [f"  {i.original_name} -> {i.new_name}: {i.conflict_reason}" for i in plan.conflicts]
             raise UserError("\n".join(lines))
+        clear_copy_results(result.records)
         exported = copy_selected(plan, out_dir, None if args.quiet else _progress(C.CLI_PROGRESS_COPY))
     except ExportError as exc:
         raise UserError(str(exc)) from exc
